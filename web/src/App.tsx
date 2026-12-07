@@ -1,11 +1,14 @@
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { MotionConfig } from "framer-motion";
-import { Database, Loader2, Search } from "lucide-react";
-import { fetchLiveShelf, fetchWarehouseShelf } from "./api";
+import { Database, Upload } from "lucide-react";
+import { fetchWarehouseShelf } from "./api";
+import { preloadCovers } from "./components/AlbumArt";
+import { FlyingSleeve } from "./components/FlyingSleeve";
 import { LinerNotes } from "./components/LinerNotes";
 import { Turntable } from "./components/Turntable";
 import { VinylCabinet } from "./components/VinylCabinet";
 import type { ShelfPayload, VinylAlbum } from "./types";
+import { parseSpotifyHistoryJson } from "./utils/spotifyHistoryParser";
 
 const WAREHOUSE_PERIODS = [
   { id: "30d", label: "30D" },
@@ -14,29 +17,22 @@ const WAREHOUSE_PERIODS = [
   { id: "all", label: "TUDO" },
 ];
 
-const LIVE_PERIODS = [
-  { id: "7day", label: "7D" },
-  { id: "1month", label: "30D" },
-  { id: "3month", label: "90D" },
-  { id: "12month", label: "1A" },
-  { id: "overall", label: "TUDO" },
-];
-
 export function App() {
-  const [sourceMode, setSourceMode] = useState<"warehouse" | "live">("warehouse");
   const [period, setPeriod] = useState<string>("all");
-  const [usernameInput, setUsernameInput] = useState<string>("");
-  const [activeLiveUser, setActiveLiveUser] = useState<string>("");
-
   const [payload, setPayload] = useState<ShelfPayload | null>(null);
   const [selectedAlbum, setSelectedAlbum] = useState<VinylAlbum | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [rpm, setRpm] = useState<33 | 45>(33);
-  const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [flying, setFlying] = useState<{ key: number; album: VinylAlbum; from: DOMRect } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Pré-carrega todas as capas assim que a estante chega
+  useEffect(() => {
+    if (payload) preloadCovers(payload.albums.map((a) => a.cover_url));
+  }, [payload]);
 
   const loadWarehouse = useCallback(async (targetPeriod: string) => {
-    setLoading(true);
     setErrorMsg(null);
     try {
       const data = await fetchWarehouseShelf(targetPeriod, 16);
@@ -45,23 +41,6 @@ export function App() {
       setIsPlaying(Boolean(data.albums[0]));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Erro ao carregar Data Warehouse.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const loadLiveUser = useCallback(async (user: string, targetPeriod: string) => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const data = await fetchLiveShelf(user, targetPeriod, 14);
-      setPayload(data);
-      setSelectedAlbum(data.albums[0] ?? null);
-      setIsPlaying(Boolean(data.albums[0]));
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Erro ao consultar usuário no Last.fm.");
-    } finally {
-      setLoading(false);
     }
   }, []);
 
@@ -69,7 +48,7 @@ export function App() {
     void loadWarehouse("all");
   }, [loadWarehouse]);
 
-  // Spacebar toggles play/pause when not typing inside the @last.fm input
+  // Spacebar toggles play/pause
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -85,37 +64,47 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [selectedAlbum]);
 
-  const handleLiveSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const cleaned = usernameInput.trim().replace(/^@/, "");
-    if (!cleaned) return;
-    setSourceMode("live");
-    setActiveLiveUser(cleaned);
-    setPeriod("3month");
-    void loadLiveUser(cleaned, "3month");
-  };
-
-  const handleBackToWarehouse = () => {
-    setSourceMode("warehouse");
-    setPeriod("all");
-    void loadWarehouse("all");
+  const handleJsonUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    try {
+      const text = await file.text();
+      const localShelf = parseSpotifyHistoryJson(text, file.name);
+      setPayload(localShelf);
+      setSelectedAlbum(localShelf.albums[0] ?? null);
+      setIsPlaying(Boolean(localShelf.albums[0]));
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Não foi possível ler o arquivo JSON do Spotify."
+      );
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const handlePeriodChange = (nextPeriod: string) => {
     setPeriod(nextPeriod);
-    if (sourceMode === "live" && activeLiveUser) {
-      void loadLiveUser(activeLiveUser, nextPeriod);
-    } else {
-      void loadWarehouse(nextPeriod);
-    }
+    void loadWarehouse(nextPeriod);
   };
 
-  const handleSelectAlbum = (album: VinylAlbum) => {
+  const handleSelectAlbum = (album: VinylAlbum, fromRect: DOMRect | null) => {
+    if (album.id === selectedAlbum?.id) {
+      setIsPlaying((prev) => !prev);
+      return;
+    }
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (fromRect && !reduce) {
+      // De uma lombada (retângulo estreito) → usa um quadrado centrado nela
+      const from =
+        fromRect.width < 80
+          ? new DOMRect(fromRect.left + fromRect.width / 2 - 60, fromRect.top - 20, 120, 120)
+          : fromRect;
+      setFlying({ key: Date.now(), album, from });
+    }
     setSelectedAlbum(album);
     setIsPlaying(true);
   };
-
-  const periodOptions = sourceMode === "live" ? LIVE_PERIODS : WAREHOUSE_PERIODS;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -129,60 +118,68 @@ export function App() {
                 className={`brand-badge ${
                   payload.mode === "warehouse"
                     ? "brand-badge--warehouse"
-                    : payload.mode === "live"
+                    : payload.mode === "local_json"
                       ? "brand-badge--live"
                       : ""
                 }`}
               >
                 {payload.mode === "warehouse"
-                  ? `Gold DW · @${payload.username}`
-                  : payload.mode === "live"
-                    ? `Last.fm Live · @${payload.username}`
+                  ? `Gold DW · Spotify`
+                  : payload.mode === "local_json"
+                    ? `JSON Local · ${payload.username}`
                     : "Demo Showcase"}
               </span>
             )}
           </div>
 
           <div className="controls-cluster">
-            <div className="period-pills" role="group" aria-label="Período de análise">
-              {periodOptions.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`period-pill ${period === opt.id ? "period-pill--active" : ""}`}
-                  onClick={() => handlePeriodChange(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            {payload?.mode !== "local_json" && (
+              <div className="period-pills" role="group" aria-label="Período de análise">
+                {WAREHOUSE_PERIODS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`period-pill ${period === opt.id ? "period-pill--active" : ""}`}
+                    onClick={() => handlePeriodChange(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            <form className="live-form" onSubmit={handleLiveSubmit}>
-              <span className="live-at">@</span>
-              <input
-                type="text"
-                className="live-input"
-                placeholder="seu usuário Last.fm"
-                value={usernameInput}
-                onChange={(e) => setUsernameInput(e.target.value)}
-                aria-label="Digite um usuário público do Last.fm"
-              />
-              <button type="submit" className="btn btn-primary" disabled={loading}>
-                {loading ? <Loader2 size={13} className="spin" /> : <Search size={13} />}
-                Explorar
-              </button>
-            </form>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              style={{ display: "none" }}
+              onChange={(e) => void handleJsonUpload(e)}
+            />
 
-            {sourceMode === "live" && (
-              <button type="button" className="btn btn-ghost" onClick={handleBackToWarehouse}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => fileInputRef.current?.click()}
+              title="Importe Streaming_History_Audio_*.json do Spotify (100% local no navegador)"
+            >
+              <Upload size={13} />
+              Testar com seu JSON Spotify
+            </button>
+
+            {payload?.mode === "local_json" && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => void loadWarehouse(period)}
+              >
                 <Database size={13} />
-                Meu DW
+                Voltar ao DW
               </button>
             )}
           </div>
         </header>
 
-        {/* Optional Demo / Error Notice */}
+        {/* Optional Demo / Local JSON / Error Notice */}
         {errorMsg && <div className="notice-banner notice-banner--error">{errorMsg}</div>}
         {!errorMsg && payload?.notice && <div className="notice-banner">{payload.notice}</div>}
 
@@ -190,7 +187,7 @@ export function App() {
         {payload && (
           <section className="telemetry-strip" aria-label="Métricas gerais do Data Warehouse">
             <div className="telemetry-cell">
-              <span className="telemetry-label">Scrobbles</span>
+              <span className="telemetry-label">Reproduções</span>
               <span className="telemetry-value tabular">
                 {payload.stats.total_scrobbles.toLocaleString("pt-BR")}
               </span>
@@ -228,7 +225,7 @@ export function App() {
             album={selectedAlbum}
             isPlaying={isPlaying}
             rpm={rpm}
-            onTogglePlay={() => setIsPlaying((prev) => !prev)}
+            onSetPlaying={setIsPlaying}
             onToggleRpm={() => setRpm((prev) => (prev === 33 ? 45 : 33))}
             onEject={() => {
               setIsPlaying(false);
@@ -247,6 +244,15 @@ export function App() {
           />
         )}
       </div>
+
+      {flying && (
+        <FlyingSleeve
+          key={flying.key}
+          album={flying.album}
+          from={flying.from}
+          onDone={() => setFlying((cur) => (cur?.key === flying.key ? null : cur))}
+        />
+      )}
     </MotionConfig>
   );
 }
