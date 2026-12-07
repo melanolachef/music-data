@@ -1,22 +1,19 @@
-# Status do Projeto — 2026-12-07
+# Status do Projeto — 2026-12-07 (Arquitetura 100% Spotify)
 
-## Concluído (todas as 5 etapas)
-- **Etapas 1–3:** DDL Bronze, ingestão incremental do Last.fm (scrobbles + tags), enriquecimento via Spotify (matching em 2 estágios + cache negativo + capas 640px).
-- **Etapa 4:** dbt Silver + Gold (Star Schema), 72 testes. `dbt build` passa limpo.
-- **Etapa 5:** GitHub Actions (`ci.yml`, `daily_pipeline.yml`), 5 queries analíticas (`analytics/queries/`), API FastAPI (`src/api/`), frontend 3D Vinyl Room (`web/`), `docs/SETUP.md`.
+## Concluído (Refatoração Completa para 100% Spotify)
+- **Motivo da mudança:** Last.fm passou a exigir assinatura paga (Last.fm Pro) para API keys em 01/12/2026.
+- **Bronze (`01_init_bronze.sql`):** `spotify_plays`, `spotify_tracks`, `spotify_artists`, `pipeline_runs`.
+- **Ingestão Python (`src/ingestion/`):**
+  - `spotify_auth.py`: assistente OAuth 2.0 loopback (`make spotify-auth`) para gerar `SPOTIFY_REFRESH_TOKEN`.
+  - `spotify_client.py`: OAuth 2.0 Refresh Token + retry 401/429/5xx + batch `/tracks` e `/artists` (50 IDs/request).
+  - `spotify_plays.py`: ingestão incremental de `/me/player/recently-played` com watermark + overlap de 60s.
+  - `spotify_history.py`: backfill histórico a partir de `Streaming_History_Audio_*.json`.
+- **dbt Core (`dbt_project/`):** Silver (`stg_spotify_plays`, `stg_spotify_tracks`, `stg_spotify_artists`, `int_tracks_enriched`) e Gold Star Schema (`fato_scrobbles`, `dim_musicas`, `dim_artistas`, `dim_tempo`) + testes genéricos e 4 testes singulares.
+- **GitHub Actions:** `ci.yml` + `daily_pipeline.yml` rodando a cada **3 horas** (`0 */3 * * *`) com apenas 4 secrets.
+- **API & Frontend 3D (`src/api/` + `web/`):** 3D Vinyl Room lendo a camada Gold + importador client-side de JSON do Spotify para visitantes (zero OAuth).
 
-## Última validação
-- `ruff check`: limpo · `pytest`: 34/34 · `dbt build`: 81/81 PASS · `npm run build`: OK
-- SQL da API testada contra dados reais na Gold (modo `warehouse`); os dados de teste foram removidos depois.
-- PostgreSQL local roda no Docker na porta **5433** (a 5432 já estava ocupada na máquina).
-
-## Pendente (depende do usuário)
-1. Preencher o `.env` seguindo `docs/SETUP.md` (Last.fm, Spotify). Ainda não existe nenhum `.env`.
-2. Rodar com dados reais: `make run-all && make dbt-build`, depois `make api` + `cd web && npm run dev`.
-3. **Nada foi commitado ainda**: todos os arquivos estão sem rastreamento (untracked) no git. Revisar e então `git add . && git commit` (o `.env` e o `web/node_modules` já estão no `.gitignore`).
-4. Criar o projeto no Neon, rodar `init-db` nele e cadastrar os 5 secrets do GitHub (ver `docs/SETUP.md` §3–4).
-
-## Ideias para depois
-- Revisão visual do Vinyl Room com dados reais (ainda não foi vista no navegador; só o build foi validado).
-- Fazer o deploy da API + frontend (o FastAPI já serve o `web/dist` se ele existir).
-- Testar o modo visitante `@` com uma API key real (hoje só tem teste unitário com mocks).
+## Próximos passos (com suas credenciais)
+1. Seguir `docs/SETUP.md` (§1 e §2): criar o app no Spotify Developer Dashboard (`http://127.0.0.1:8888/callback`), preencher `.env` e rodar `make spotify-auth`.
+2. Rodar `make up && make run-all && make dbt-build` para popular com suas músicas reais.
+3. Abrir `make api` + `cd web && npm run dev` (`http://localhost:5173`) para testar o 3D Vinyl Room no navegador.
+4. Configurar Neon + os 4 secrets no GitHub e fazer o primeiro commit/push.
