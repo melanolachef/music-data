@@ -177,10 +177,11 @@ make web-build     # Typecheck + build de produção do frontend 3D
 
 ---
 
-## Automação em Produção (GitHub Actions + Neon)
+## Automação & Deploy em Produção (GitHub Actions + Neon + Render)
 
-O workflow [daily_pipeline.yml](.github/workflows/daily_pipeline.yml) executa automaticamente **a cada 3 horas** contra o PostgreSQL serverless no **Neon**. Configure apenas 4 secrets em *Settings → Secrets and variables → Actions*:
-- `DATABASE_URL` *(URI completa do Neon com `?sslmode=require`)*
-- `SPOTIFY_CLIENT_ID`
-- `SPOTIFY_CLIENT_SECRET`
-- `SPOTIFY_REFRESH_TOKEN`
+- **Pipeline agendado ([daily_pipeline.yml](.github/workflows/daily_pipeline.yml)):** executa automaticamente **a cada 3 horas** contra o PostgreSQL serverless no **Neon**. Configure apenas 4 secrets em *Settings → Secrets and variables → Actions*:
+  - `DATABASE_URL` *(URI completa do Neon com `?sslmode=require`)*
+  - `SPOTIFY_CLIENT_ID`
+  - `SPOTIFY_CLIENT_SECRET`
+  - `SPOTIFY_REFRESH_TOKEN`
+- **3D Vinyl Room ao vivo ([Dockerfile](Dockerfile) + [render.yaml](render.yaml)):** build multi-stage unificado (Node 22 → `web/dist` + Python 3.12 Slim/FastAPI) pronto para deploy gratuito 1-clique via Render Blueprint conectado ao Neon (ou frontend na Vercel via `web/vercel.json`). Veja [docs/SETUP.md](docs/SETUP.md).
