@@ -275,8 +275,7 @@ def get_demo_shelf_payload(period: str = "all") -> dict[str, Any]:
         "mode": "demo",
         "notice": (
             "Modo demonstração ativo (camada Gold sem dados reais ainda). "
-            "Configure .env + make run-all && make dbt-build "
-            "ou digite qualquer @ público do Last.fm."
+            "Configure o .env + make run-all && make dbt-build ou importe um JSON do Spotify."
         ),
         "username": "vinyl-showcase",
         "period": period,

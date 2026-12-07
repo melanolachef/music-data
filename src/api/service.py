@@ -1,9 +1,7 @@
-"""Query services powering the 3D Vinyl Room from the Gold Star Schema and live @last.fm."""
+"""Query service powering the 3D Vinyl Room directly from the Gold Star Schema."""
 
 from __future__ import annotations
 
-import time
-from collections import Counter
 from typing import Any
 
 import psycopg
@@ -12,15 +10,8 @@ from src.api.demo_data import deterministic_spine_color, get_demo_shelf_payload
 from src.config.logging import get_logger
 from src.config.settings import Settings
 from src.db.postgres import get_connection
-from src.ingestion.lastfm_client import LastFmAPIError, LastFmClient
 
 logger = get_logger(__name__)
-
-# Last.fm's generic grey star placeholder hash (skip so we can fallback cleanly)
-LASTFM_PLACEHOLDER_HASH = "2a96cbd8b46e442fc41c2b86b821562f"
-LIVE_CACHE_TTL_SECONDS = 1800  # 30 min cache for public @last.fm lookups
-
-_live_cache: dict[tuple[str, str, int], tuple[float, dict[str, Any]]] = {}
 
 
 def _period_to_interval_days(period: str) -> int | None:
@@ -69,7 +60,7 @@ def fetch_gold_vinyl_shelf(
                 WITH base AS (
                     SELECT
                         f.scrobble_sk,
-                        f.lastfm_username,
+                        f.spotify_user_id,
                         f.musica_sk,
                         f.artista_sk,
                         f.played_at_utc,
@@ -78,11 +69,11 @@ def fetch_gold_vinyl_shelf(
                         t.data,
                         m.primary_genre,
                         row_number() OVER (
-                            PARTITION BY f.lastfm_username, f.musica_sk
+                            PARTITION BY f.spotify_user_id, f.musica_sk
                             ORDER BY f.played_at_utc
                         ) AS track_seq,
                         lag(f.played_at_utc) OVER (
-                            PARTITION BY f.lastfm_username
+                            PARTITION BY f.spotify_user_id
                             ORDER BY f.played_at_utc
                         ) AS prev_ts
                     FROM gold.fato_scrobbles f
@@ -104,10 +95,10 @@ def fetch_gold_vinyl_shelf(
                 sessions AS (
                     SELECT
                         sum(is_new_session) OVER (
-                            PARTITION BY lastfm_username
+                            PARTITION BY spotify_user_id
                             ORDER BY played_at_utc
                         ) AS session_id,
-                        lastfm_username,
+                        spotify_user_id,
                         played_at_utc,
                         dur_min
                     FROM session_marks
@@ -121,7 +112,7 @@ def fetch_gold_vinyl_shelf(
                             SUM(dur_min)
                         ) AS sess_min
                     FROM sessions
-                    GROUP BY lastfm_username, session_id
+                    GROUP BY spotify_user_id, session_id
                 ),
                 days AS (
                     SELECT DISTINCT data FROM base
@@ -135,7 +126,7 @@ def fetch_gold_vinyl_shelf(
                     GROUP BY grp
                 )
                 SELECT
-                    (SELECT MIN(lastfm_username) FROM base) AS username,
+                    (SELECT MIN(spotify_user_id) FROM base) AS username,
                     COUNT(*) AS total_scrobbles,
                     ROUND(COALESCE(SUM(dur_min), 0) / 60.0, 1) AS total_hours,
                     COUNT(DISTINCT artista_sk) AS unique_artists,
@@ -283,7 +274,7 @@ def fetch_gold_vinyl_shelf(
     return {
         "mode": "warehouse",
         "notice": None,
-        "username": str(kpi_row[0] or settings.lastfm_username or "owner"),
+        "username": str(kpi_row[0] or "owner"),
         "period": period,
         "stats": {
             "total_scrobbles": int(kpi_row[1]),
@@ -299,181 +290,3 @@ def fetch_gold_vinyl_shelf(
         },
         "albums": albums,
     }
-
-
-def _extract_lastfm_cover(images: list[dict[str, Any]] | None) -> str | None:
-    if not images:
-        return None
-    for size in ("extralarge", "large", "medium"):
-        for img in images:
-            if img.get("size") == size:
-                url = str(img.get("#text") or "").strip()
-                if url and LASTFM_PLACEHOLDER_HASH not in url:
-                    return url
-    return None
-
-
-def _lookup_cached_album_metadata(
-    settings: Settings,
-    album_pairs: list[tuple[str, str]],
-) -> dict[tuple[str, str], dict[str, Any]]:
-    """Reuse Spotify covers/release years already cached in our Gold/Bronze Postgres tables."""
-    if not album_pairs:
-        return {}
-    try:
-        with get_connection(settings.database_url) as conn, conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT
-                    LOWER(TRIM(artist_name)) AS a_norm,
-                    LOWER(TRIM(album_name)) AS alb_norm,
-                    MAX(album_image_url) AS cover_url,
-                    MAX(release_year) AS release_year,
-                    MAX(primary_genre) AS primary_genre,
-                    ROUND(AVG(popularity)::numeric, 0) AS avg_pop
-                FROM gold.dim_musicas
-                WHERE album_image_url IS NOT NULL
-                GROUP BY 1, 2
-                """
-            )
-            return {
-                (str(r[0]), str(r[1])): {
-                    "cover_url": r[2],
-                    "release_year": int(r[3]) if r[3] is not None else None,
-                    "primary_genre": r[4],
-                    "avg_popularity": int(r[5]) if r[5] is not None else None,
-                }
-                for r in cur.fetchall()
-            }
-    except (psycopg.Error, OSError):
-        return {}
-
-
-def fetch_live_lastfm_shelf(
-    settings: Settings,
-    username: str,
-    *,
-    period: str = "3month",
-    limit: int = 16,
-) -> dict[str, Any]:
-    """Build a live 3D vinyl shelf for any public Last.fm @username (cached 30 min)."""
-    clean_user = username.strip().lstrip("@")
-    cache_key = (clean_user.lower(), period, limit)
-    now = time.monotonic()
-
-    cached = _live_cache.get(cache_key)
-    if cached and (now - cached[0]) < LIVE_CACHE_TTL_SECONDS:
-        return cached[1]
-
-    if not settings.lastfm_api_key or settings.lastfm_api_key == "your_lastfm_api_key_here":
-        raise ValueError(
-            "LASTFM_API_KEY não configurada no servidor. "
-            "Configure o .env para habilitar o modo @ao-vivo."
-        )
-
-    with LastFmClient(
-        api_key=settings.lastfm_api_key,
-        rate_limit_rps=settings.lastfm_rate_limit_rps,
-    ) as client:
-        top_albums_raw = client.get_user_top_albums(clean_user, period=period, limit=limit)
-        recent_page = client.get_recent_tracks_page(clean_user, page=1, limit=100)
-
-    if not top_albums_raw:
-        raise LastFmAPIError(
-            f"Nenhum álbum encontrado para @{clean_user} neste período.",
-            code=6,
-        )
-
-    # Index recent tracks by album to enrich tracklists & compute quick listening telemetry
-    tracks_by_album: dict[tuple[str, str], Counter[str]] = {}
-    unique_recent_tracks: set[tuple[str, str]] = set()
-    recent_artists: set[str] = set()
-    for raw in recent_page.tracks:
-        artist_txt = str((raw.get("artist") or {}).get("#text") or "").strip()
-        track_txt = str(raw.get("name") or "").strip()
-        album_txt = str((raw.get("album") or {}).get("#text") or "").strip()
-        if artist_txt and track_txt:
-            unique_recent_tracks.add((artist_txt.lower(), track_txt.lower()))
-            recent_artists.add(artist_txt.lower())
-        if artist_txt and album_txt and track_txt:
-            key = (artist_txt.lower(), album_txt.lower())
-            tracks_by_album.setdefault(key, Counter())[track_txt] += 1
-
-    album_pairs = [
-        (
-            str((a.get("artist") or {}).get("name") or "").strip().lower(),
-            str(a.get("name") or "").strip().lower(),
-        )
-        for a in top_albums_raw
-    ]
-    cached_meta = _lookup_cached_album_metadata(settings, album_pairs)
-
-    albums: list[dict[str, Any]] = []
-    total_plays = 0
-    for rank, raw in enumerate(top_albums_raw, start=1):
-        album_name = str(raw.get("name") or "").strip()
-        artist_name = str((raw.get("artist") or {}).get("name") or "").strip()
-        playcount = int(raw.get("playcount") or 0)
-        total_plays += playcount
-
-        key = (artist_name.lower(), album_name.lower())
-        meta = cached_meta.get(key, {})
-        cover_url = meta.get("cover_url") or _extract_lastfm_cover(raw.get("image"))
-
-        recent_album_tracks = tracks_by_album.get(key)
-        track_list = (
-            [
-                {"track_name": name, "scrobbles": cnt, "duration_ms": None}
-                for name, cnt in recent_album_tracks.most_common(6)
-            ]
-            if recent_album_tracks
-            else []
-        )
-
-        albums.append(
-            {
-                "id": f"live-{clean_user}-{rank}",
-                "shelf_rank": rank,
-                "album_name": album_name,
-                "artist_name": artist_name,
-                "cover_url": cover_url,
-                "spine_color": deterministic_spine_color(f"{artist_name}|{album_name}"),
-                "release_year": meta.get("release_year"),
-                "release_decade": (
-                    f"{(meta['release_year'] // 10) * 10}s" if meta.get("release_year") else None
-                ),
-                "primary_genre": meta.get("primary_genre") or "Last.fm Live",
-                "total_scrobbles": playcount,
-                "unique_tracks_played": len(track_list) or max(1, min(12, playcount)),
-                "total_minutes": round(playcount * 3.6, 1),
-                "avg_popularity": meta.get("avg_popularity"),
-                "first_played_at": None,
-                "last_played_at": None,
-                "tracks": track_list,
-            }
-        )
-
-    sample_len = max(1, len(recent_page.tracks))
-    discovery_pct = round(100.0 * len(unique_recent_tracks) / sample_len, 1)
-
-    result = {
-        "mode": "live",
-        "notice": None,
-        "username": clean_user,
-        "period": period,
-        "stats": {
-            "total_scrobbles": total_plays,
-            "total_hours": round((total_plays * 3.6) / 60.0, 1),
-            "unique_artists": len({a["artist_name"].lower() for a in albums}),
-            "unique_tracks": len(unique_recent_tracks),
-            "discovery_rate_pct": discovery_pct,
-            "avg_session_minutes": None,
-            "longest_streak_days": None,
-            "peak_period": "Live",
-            "top_genre": albums[0]["primary_genre"] if albums else "Unknown",
-            "listener_archetype": _derive_archetype(discovery_pct, "Noite"),
-        },
-        "albums": albums,
-    }
-    _live_cache[cache_key] = (now, result)
-    return result
