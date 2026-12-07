@@ -1,22 +1,13 @@
-name: Daily Music DW Pipeline
+name: Scheduled Music DW Pipeline
 
 on:
   schedule:
-    # Executa todos os dias às 06:00 UTC (03:00 BRT)
-    - cron: "0 6 * * *"
+    # Executa a cada 3 horas (captura incremental de /me/player/recently-played sem perder faixas)
+    - cron: "0 */3 * * *"
   workflow_dispatch:
-    inputs:
-      spotify_limit:
-        description: "Limite opcional de faixas novas para enriquecer no Spotify (vazio = todas)"
-        required: false
-        default: ""
-      tags_limit:
-        description: "Limite opcional de artistas novos para coletar tags no Last.fm (vazio = todos)"
-        required: false
-        default: ""
 
 concurrency:
-  group: music-dw-daily-pipeline
+  group: music-dw-scheduled-pipeline
   cancel-in-progress: false
 
 jobs:
@@ -25,10 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
-      LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
-      LASTFM_USERNAME: ${{ secrets.LASTFM_USERNAME }}
       SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
       SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
+      SPOTIFY_REFRESH_TOKEN: ${{ secrets.SPOTIFY_REFRESH_TOKEN }}
       LOG_FORMAT: json
       LOG_LEVEL: INFO
       LOCAL_TIMEZONE: America/Sao_Paulo
@@ -67,16 +57,8 @@ jobs:
               for key, val in env_vars.items():
                   fh.write(f"{key}={val}\n")
 
-      - name: Run Bronze Ingestion (Last.fm Scrobbles -> Tags -> Spotify Enrichment)
-        run: |
-          ARGS=""
-          if [ -n "${{ inputs.tags_limit }}" ]; then
-            ARGS="$ARGS --tags-limit ${{ inputs.tags_limit }}"
-          fi
-          if [ -n "${{ inputs.spotify_limit }}" ]; then
-            ARGS="$ARGS --spotify-limit ${{ inputs.spotify_limit }}"
-          fi
-          uv run python -m src.main run-all $ARGS
+      - name: Run Bronze Ingestion (Spotify recently-played + batch artist enrichment)
+        run: uv run python -m src.main run-all
 
       - name: Prepare dbt profile
         run: cp dbt_project/profiles.yml.example dbt_project/profiles.yml

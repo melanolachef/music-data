@@ -1,4 +1,4 @@
-"""Unit tests for the FastAPI Gold DW & live @last.fm endpoints."""
+"""Unit tests for the FastAPI Gold Data Warehouse endpoints."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 
 from src.api.app import app
 from src.api.demo_data import get_demo_shelf_payload
-from src.ingestion.lastfm_client import LastFmAPIError
 
 client = TestClient(app)
 
@@ -31,22 +30,6 @@ def test_warehouse_shelf_returns_valid_payload() -> None:
     assert "discovery_rate_pct" in data["stats"]
 
 
-def test_live_shelf_handles_private_profile_403() -> None:
-    with patch(
-        "src.api.app.fetch_live_lastfm_shelf",
-        side_effect=LastFmAPIError("Private profile", code=17),
-    ):
-        resp = client.get("/api/live/privateuser")
-
-    assert resp.status_code == 403
-    assert "privado" in resp.json()["detail"].lower()
-
-
-def test_live_shelf_handles_not_found_404() -> None:
-    with patch(
-        "src.api.app.fetch_live_lastfm_shelf",
-        side_effect=LastFmAPIError("User not found", code=6),
-    ):
-        resp = client.get("/api/live/nobody_exists_xyz")
-
-    assert resp.status_code == 404
+def test_warehouse_shelf_rejects_invalid_period() -> None:
+    resp = client.get("/api/warehouse/shelf?period=invalid")
+    assert resp.status_code == 422

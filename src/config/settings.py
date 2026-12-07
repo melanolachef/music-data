@@ -25,52 +25,31 @@ class Settings(BaseSettings):
         description="PostgreSQL connection URI.",
     )
 
-    # Last.fm API
-    lastfm_api_key: str = Field(default="", description="Last.fm API key.")
-    lastfm_username: str = Field(default="", description="Target Last.fm username.")
-    lastfm_rate_limit_rps: float = Field(
-        default=4.0,
-        gt=0,
-        le=5.0,
-        description="Maximum Last.fm API requests per second.",
-    )
-    lastfm_page_size: int = Field(
-        default=200,
-        ge=1,
-        le=200,
-        description="Number of tracks requested per page (max 200).",
-    )
-    lastfm_watermark_overlap_seconds: int = Field(
-        default=60,
-        ge=0,
-        description="Safety overlap subtracted from last watermark timestamp.",
-    )
-
-    # Spotify API (Etapa 3)
+    # Spotify Web API (OAuth 2.0)
     spotify_client_id: str = Field(default="", description="Spotify API client ID.")
     spotify_client_secret: str = Field(default="", description="Spotify API client secret.")
-    spotify_min_match_score: float = Field(default=75.0, ge=0.0, le=100.0)
+    spotify_refresh_token: str = Field(
+        default="",
+        description="Spotify OAuth 2.0 refresh token (generated via `make spotify-auth`).",
+    )
+    spotify_redirect_uri: str = Field(
+        default="http://127.0.0.1:8888/callback",
+        description="Loopback Redirect URI registered in Spotify Developer Dashboard.",
+    )
     spotify_rate_limit_rps: float = Field(default=5.0, gt=0.0, le=20.0)
+    spotify_watermark_overlap_ms: int = Field(
+        default=60_000,
+        ge=0,
+        description="Safety overlap in milliseconds subtracted from last watermark.",
+    )
 
     # Observability & runtime
     log_level: str = Field(default="INFO")
     log_format: str = Field(default="console", pattern="^(console|json)$")
     local_timezone: str = Field(default="America/Sao_Paulo")
 
-    def require_lastfm_credentials(self) -> tuple[str, str]:
-        """Validate that Last.fm credentials are configured before ingestion."""
-        if not self.lastfm_api_key or self.lastfm_api_key == "your_lastfm_api_key_here":
-            raise ValueError(
-                "LASTFM_API_KEY não configurada. Defina-a no arquivo .env ou variável de ambiente."
-            )
-        if not self.lastfm_username or self.lastfm_username == "your_lastfm_username_here":
-            raise ValueError(
-                "LASTFM_USERNAME não configurado. Defina-o no arquivo .env ou variável de ambiente."
-            )
-        return self.lastfm_api_key, self.lastfm_username
-
-    def require_spotify_credentials(self) -> tuple[str, str]:
-        """Validate that Spotify Client Credentials are configured before enrichment."""
+    def require_spotify_app_credentials(self) -> tuple[str, str]:
+        """Validate Client ID and Client Secret."""
         if not self.spotify_client_id or self.spotify_client_id == "your_spotify_client_id_here":
             raise ValueError(
                 "SPOTIFY_CLIENT_ID não configurado. Defina-o no .env ou variável de ambiente."
@@ -83,6 +62,19 @@ class Settings(BaseSettings):
                 "SPOTIFY_CLIENT_SECRET não configurado. Defina-o no .env ou variável de ambiente."
             )
         return self.spotify_client_id, self.spotify_client_secret
+
+    def require_spotify_user_credentials(self) -> tuple[str, str, str]:
+        """Validate Client ID, Client Secret, and Refresh Token for user endpoints."""
+        client_id, client_secret = self.require_spotify_app_credentials()
+        if (
+            not self.spotify_refresh_token
+            or self.spotify_refresh_token == "your_spotify_refresh_token_here"
+        ):
+            raise ValueError(
+                "SPOTIFY_REFRESH_TOKEN não configurado. "
+                "Execute `make spotify-auth` uma vez para gerar o token."
+            )
+        return client_id, client_secret, self.spotify_refresh_token
 
 
 @lru_cache(maxsize=1)

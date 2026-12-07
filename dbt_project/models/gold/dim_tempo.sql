@@ -9,7 +9,7 @@ with date_bounds as (
             coalesce(max(played_date_local), current_date),
             current_date
         ) + interval '365 days' as end_date
-    from {{ ref('stg_lastfm_scrobbles') }}
+    from {{ ref('stg_spotify_plays') }}
 
 ),
 
