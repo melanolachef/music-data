@@ -8,7 +8,7 @@ ranked as (
 
     select
         artista_sk,
-        canonical_artist_name as artist_name,
+        artist_name,
         artist_norm,
         spotify_artist_id,
         primary_genre,
@@ -16,16 +16,16 @@ ranked as (
         artist_followers as followers,
         artist_popularity as popularity,
         artist_image_url,
-        (spotify_artist_id is not null) as is_enriched,
-        min(first_scrobble_at_utc) over (partition by artista_sk) as first_scrobble_at_utc,
-        max(last_scrobble_at_utc) over (partition by artista_sk) as last_scrobble_at_utc,
+        (artist_image_url is not null or artist_followers is not null) as is_enriched,
+        min(first_play_at_utc) over (partition by artista_sk) as first_scrobble_at_utc,
+        max(last_play_at_utc) over (partition by artista_sk) as last_scrobble_at_utc,
         row_number() over (
             partition by artista_sk
             order by
                 (artist_followers is not null) desc,
                 (primary_genre <> 'Unknown') desc,
-                scrobble_count desc,
-                canonical_artist_name asc
+                play_count desc,
+                artist_name asc
         ) as row_num
     from enriched
 

@@ -2,65 +2,54 @@ version: 2
 
 sources:
   - name: bronze
-    description: "Camada Bronze (dados brutos ingeridos das APIs do Last.fm e Spotify com payload JSONB preservado)."
+    description: "Camada Bronze 100% Spotify (reproduções, catálogo oficial de faixas, artistas e auditoria)."
     schema: bronze
     tables:
-      - name: lastfm_scrobbles
-        description: "Histórico bruto incremental e idempotente de scrobbles concluídos do Last.fm."
+      - name: spotify_plays
+        description: "Histórico bruto incremental e idempotente de reproduções do Spotify (API recently-played + JSON histórico)."
         loaded_at_field: ingested_at
         freshness:
-          warn_after: { count: 48, period: hour }
-          error_after: { count: 168, period: hour }
+          warn_after: { count: 12, period: hour }
+          error_after: { count: 48, period: hour }
         columns:
-          - name: scrobble_hash
+          - name: play_hash
             description: "Chave primária determinística (SHA-256) para garantia de idempotência."
             tests:
               - unique
               - not_null
-          - name: lastfm_username
+          - name: spotify_user_id
             tests:
               - not_null
-          - name: played_at_uts
+          - name: played_at_ms
             tests:
               - not_null
           - name: played_at_utc
             tests:
               - not_null
-          - name: track_name
+          - name: spotify_track_id
             tests:
               - not_null
-          - name: artist_name
-            tests:
-              - not_null
-
-      - name: lastfm_tags
-        description: "Tags comunitárias de gênero do Last.fm (artist.getTopTags / track.getTopTags)."
-        loaded_at_field: fetched_at
-        columns:
-          - name: entity_key
-            tests:
-              - not_null
-          - name: entity_type
+          - name: source
             tests:
               - not_null
               - accepted_values:
                   arguments:
-                    values: ["artist", "track"]
+                    values: ["recently_played_api", "extended_history_json"]
 
-      - name: spotify_tracks_enrichment
-        description: "Metadados de faixas enriquecidas via Spotify Web API + cache negativo (not_found/low_confidence)."
+      - name: spotify_tracks
+        description: "Catálogo oficial de faixas do Spotify com álbum, capa 640x640, duração, popularidade e lançamento."
         loaded_at_field: enriched_at
         columns:
-          - name: lastfm_track_key
+          - name: spotify_track_id
             tests:
               - unique
               - not_null
-          - name: match_status
+          - name: track_name
             tests:
               - not_null
-              - accepted_values:
-                  arguments:
-                    values: ["matched", "not_found", "low_confidence", "error"]
+          - name: spotify_artist_id
+            tests:
+              - not_null
 
       - name: spotify_artists
         description: "Metadados complementares de artistas do Spotify (seguidores, popularidade, gêneros e imagem)."

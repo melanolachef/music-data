@@ -1,8 +1,8 @@
 -- Teste de reconciliação (Bronze -> Gold): garante 0 multiplicação de linhas e 0 perda silenciosa
-with bronze_count as (
+with silver_count as (
 
     select count(*) as total
-    from {{ ref('stg_lastfm_scrobbles') }}
+    from {{ ref('stg_spotify_plays') }}
 
 ),
 
@@ -14,8 +14,8 @@ gold_count as (
 )
 
 select
-    b.total as silver_scrobbles,
-    g.total as gold_scrobbles
-from bronze_count b
+    s.total as silver_plays,
+    g.total as gold_plays
+from silver_count s
 cross join gold_count g
-where b.total <> g.total
+where s.total <> g.total
