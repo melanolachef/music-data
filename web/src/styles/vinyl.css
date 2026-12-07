@@ -1041,3 +1041,13 @@ body {
 ::selection {
   background: rgba(217, 107, 56, 0.24);
 }
+
+@keyframes icon-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.icon-spin {
+  animation: icon-spin 0.8s linear infinite;
+}
