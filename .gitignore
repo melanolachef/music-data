@@ -27,6 +27,7 @@ dbt_project/profiles.yml
 # Frontend (Vinyl Room)
 web/node_modules/
 web/dist/
+*.tsbuildinfo
 
 # OS & Editors
 .DS_Store
