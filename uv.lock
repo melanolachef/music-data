@@ -1070,7 +1070,7 @@ wheels = [
 
 [[package]]
 name = "music-data"
-version = "0.1.0"
+version = "0.2.0"
 source = { virtual = "." }
 default-groups = ["dbt", "dev", "web"]
 dependencies = [
@@ -1078,7 +1078,6 @@ dependencies = [
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pydantic-settings" },
-    { name = "rapidfuzz" },
     { name = "structlog" },
     { name = "tenacity" },
     { name = "typer" },
@@ -1106,7 +1105,6 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2.3" },
     { name = "pydantic", specifier = ">=2.9.2" },
     { name = "pydantic-settings", specifier = ">=2.6.1" },
-    { name = "rapidfuzz", specifier = ">=3.10.0" },
     { name = "structlog", specifier = ">=24.4.0" },
     { name = "tenacity", specifier = ">=9.0.0" },
     { name = "typer", specifier = ">=0.12.5" },

@@ -1,12 +1,12 @@
-.PHONY: help install up down logs init-db ingest-lastfm ingest-tags enrich-spotify run-all dbt-build dbt-test dbt-docs api web-dev web-build lint format test
+.PHONY: help install up down logs init-db spotify-auth ingest-spotify enrich-metadata run-all dbt-build dbt-test dbt-docs api web-dev web-build lint format test
 
 help: ## Mostra os comandos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
-install: ## Instala dependências Python via uv
+install: ## Instala dependências Python + dbt + FastAPI via uv
 	uv sync
 
-up: ## Sobe o PostgreSQL local via Docker Compose
+up: ## Sobe o PostgreSQL local via Docker Compose (porta 5433)
 	docker compose up -d
 
 down: ## Para o PostgreSQL local
@@ -18,16 +18,16 @@ logs: ## Acompanha logs do PostgreSQL local
 init-db: ## Aplica DDL da camada Bronze (compatível com Docker e Neon)
 	uv run python -m src.main init-db
 
-ingest-lastfm: ## Executa ingestão incremental de scrobbles do Last.fm
-	uv run python -m src.main ingest-lastfm
+spotify-auth: ## Autoriza OAuth 2.0 uma única vez para gerar SPOTIFY_REFRESH_TOKEN
+	uv run python -m src.main spotify-auth
 
-ingest-tags: ## Coleta tags de gênero do Last.fm para artistas novos
-	uv run python -m src.main ingest-tags
+ingest-spotify: ## Executa ingestão incremental (/me/player/recently-played) + artistas
+	uv run python -m src.main ingest-spotify
 
-enrich-spotify: ## Enriquece faixas e artistas novos via API do Spotify
-	uv run python -m src.main enrich-spotify
+enrich-metadata: ## Enriquece faixas e artistas pendentes na Bronze em lotes de 50 IDs
+	uv run python -m src.main enrich-metadata
 
-run-all: ## Executa pipeline completo Bronze (Last.fm -> Tags -> Spotify)
+run-all: ## Executa pipeline completo Bronze (init-db -> recently-played -> metadados)
 	uv run python -m src.main run-all
 
 dbt-build: ## Executa modelos Silver + Gold e todos os testes de qualidade no dbt
@@ -43,7 +43,7 @@ dbt-docs: ## Gera e serve a documentação e linhagem interativa do dbt
 	uv run dbt docs generate --project-dir dbt_project --profiles-dir dbt_project
 	uv run dbt docs serve --project-dir dbt_project --profiles-dir dbt_project
 
-api: ## Sobe a API FastAPI (Gold DW + modo @last.fm ao vivo) em http://localhost:8000
+api: ## Sobe a API FastAPI (Gold DW) em http://localhost:8000
 	uv run uvicorn src.api.app:app --reload --port 8000
 
 web-dev: ## Sobe o frontend 3D Vinyl Room em modo dev (http://localhost:5173)

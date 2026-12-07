@@ -1,24 +1,25 @@
-"""CLI entrypoint for the Music Habits Data Warehouse ingestion pipelines."""
+"""CLI entrypoint for the Music Habits Data Warehouse (100% Spotify)."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import typer
 
 from src.config.logging import configure_logging, get_logger
 from src.config.settings import get_settings
 from src.db.postgres import get_connection, init_bronze_schema
-from src.ingestion.lastfm_client import LastFmClient
-from src.ingestion.lastfm_scrobbles import run_lastfm_scrobbles_ingestion
-from src.ingestion.lastfm_tags import run_lastfm_artist_tags_ingestion
+from src.ingestion.spotify_auth import run_interactive_oauth
 from src.ingestion.spotify_client import SpotifyClient
-from src.ingestion.spotify_enrichment import (
-    run_spotify_artists_enrichment,
-    run_spotify_tracks_enrichment,
+from src.ingestion.spotify_history import run_spotify_history_import
+from src.ingestion.spotify_plays import (
+    run_spotify_metadata_enrichment,
+    run_spotify_recently_played_ingestion,
 )
 
 app = typer.Typer(
     name="music-dw",
-    help="Music Habits Data Warehouse — CLI de ingestão e utilitários Bronze.",
+    help="Music Habits Data Warehouse (Spotify + PostgreSQL + dbt Core) — CLI.",
     no_args_is_help=True,
 )
 logger = get_logger(__name__)
@@ -38,202 +39,201 @@ def init_db_cmd() -> None:
         init_bronze_schema(conn)
 
 
-@app.command("ingest-lastfm")
-def ingest_lastfm_cmd(
-    full_refresh: bool = typer.Option(
-        False,
-        "--full-refresh",
-        help="Ignora o watermark salvo e reprocessa todo o histórico (idempotente).",
-    ),
-    from_ts: int | None = typer.Option(
-        None,
-        "--from-ts",
-        help="Timestamp Unix inicial customizado (sobrescreve o watermark).",
-    ),
-    max_pages: int | None = typer.Option(
-        None,
-        "--max-pages",
-        min=1,
-        help="Limita a quantidade de páginas processadas (útil para testes).",
-    ),
-) -> None:
-    """Executa a ingestão incremental de scrobbles do Last.fm para bronze.lastfm_scrobbles."""
+@app.command("spotify-auth")
+def spotify_auth_cmd() -> None:
+    """Executa o fluxo OAuth 2.0 local uma única vez para gerar o SPOTIFY_REFRESH_TOKEN."""
     _bootstrap()
     settings = get_settings()
-    api_key, username = settings.require_lastfm_credentials()
+    client_id, client_secret = settings.require_spotify_app_credentials()
 
-    with (
-        get_connection(settings.database_url) as conn,
-        LastFmClient(api_key=api_key, rate_limit_rps=settings.lastfm_rate_limit_rps) as client,
-    ):
-        summary = run_lastfm_scrobbles_ingestion(
-            conn=conn,
-            client=client,
-            username=username,
-            page_size=settings.lastfm_page_size,
-            overlap_seconds=settings.lastfm_watermark_overlap_seconds,
-            from_ts_override=from_ts,
-            full_refresh=full_refresh,
-            max_pages=max_pages,
-        )
-
-    logger.info(
-        "ingest_lastfm_finished",
-        pages_fetched=summary.pages_fetched,
-        extracted=summary.records_extracted,
-        loaded=summary.records_loaded,
-        now_playing_skipped=summary.now_playing_skipped,
-        watermark_from=summary.watermark_from,
-        watermark_to=summary.watermark_to,
+    refresh_token, user_id = run_interactive_oauth(
+        client_id=client_id,
+        client_secret=client_secret,
+        redirect_uri=settings.spotify_redirect_uri,
     )
+    print("\n" + "=" * 72)
+    print(f"Autenticado com sucesso como: {user_id}")
+    print("Cole a linha abaixo no seu arquivo .env (e nos Secrets do GitHub Actions):")
+    print(f"\nSPOTIFY_REFRESH_TOKEN={refresh_token}\n")
+    print("=" * 72)
 
 
-@app.command("ingest-tags")
-def ingest_tags_cmd(
-    limit: int | None = typer.Option(
-        None,
-        "--limit",
-        min=1,
-        help="Número máximo de artistas inéditos a consultar nesta execução.",
-    ),
-) -> None:
-    """Enriquece artistas inéditos com tags de gênero via Last.fm (artist.getTopTags)."""
-    _bootstrap()
-    settings = get_settings()
-    api_key, _ = settings.require_lastfm_credentials()
-
-    with (
-        get_connection(settings.database_url) as conn,
-        LastFmClient(api_key=api_key, rate_limit_rps=settings.lastfm_rate_limit_rps) as client,
-    ):
-        summary = run_lastfm_artist_tags_ingestion(conn=conn, client=client, limit=limit)
-
-    logger.info(
-        "ingest_tags_finished",
-        artists_pending=summary.artists_pending,
-        artists_fetched=summary.artists_fetched,
-        records_loaded=summary.records_loaded,
-    )
-
-
-@app.command("enrich-spotify")
-def enrich_spotify_cmd(
-    limit: int | None = typer.Option(
-        None,
-        "--limit",
-        min=1,
-        help="Número máximo de faixas inéditas a enriquecer nesta execução.",
-    ),
-    skip_artists: bool = typer.Option(
+@app.command("ingest-spotify")
+def ingest_spotify_cmd(
+    ignore_watermark: bool = typer.Option(
         False,
-        "--skip-artists",
-        help="Pula a etapa complementar de enriquecimento em lote de artistas.",
-    ),
-    retry_not_found_days: int | None = typer.Option(
-        None,
-        "--retry-not-found-days",
-        min=1,
-        help="Reprocessa faixas not_found/low_confidence mais antigas que N dias.",
+        "--ignore-watermark",
+        help="Ignora o watermark salvo e busca as últimas 50 reproduções (idempotente).",
     ),
 ) -> None:
-    """Enriquece faixas (e artistas) inéditos via Spotify Web API na camada Bronze."""
+    """Ingere reproduções recentes (/me/player/recently-played) e enriquece faixas/artistas."""
     _bootstrap()
     settings = get_settings()
-    client_id, client_secret = settings.require_spotify_credentials()
+    cid, csecret, refresh = settings.require_spotify_user_credentials()
 
     with (
         get_connection(settings.database_url) as conn,
         SpotifyClient(
-            client_id=client_id,
-            client_secret=client_secret,
+            client_id=cid,
+            client_secret=csecret,
+            refresh_token=refresh,
             rate_limit_rps=settings.spotify_rate_limit_rps,
         ) as client,
     ):
-        tracks_summary = run_spotify_tracks_enrichment(
+        summary = run_spotify_recently_played_ingestion(
             conn=conn,
             client=client,
-            limit=limit,
-            min_match_score=settings.spotify_min_match_score,
-            retry_not_found_after_days=retry_not_found_days,
-        )
-        logger.info(
-            "enrich_spotify_tracks_finished",
-            pending=tracks_summary.tracks_pending,
-            processed=tracks_summary.tracks_processed,
-            matched=tracks_summary.matched,
-            low_confidence=tracks_summary.low_confidence,
-            not_found=tracks_summary.not_found,
-            errors=tracks_summary.errors,
-            match_rate_pct=tracks_summary.match_rate_pct,
+            overlap_ms=settings.spotify_watermark_overlap_ms,
+            ignore_watermark=ignore_watermark,
         )
 
-        if not skip_artists:
-            artists_summary = run_spotify_artists_enrichment(conn=conn, client=client)
-            logger.info(
-                "enrich_spotify_artists_finished",
-                pending=artists_summary.artists_pending,
-                loaded=artists_summary.artists_loaded,
-            )
+    logger.info(
+        "ingest_spotify_finished",
+        user=summary.spotify_user_id,
+        extracted=summary.plays_extracted,
+        plays_loaded=summary.plays_loaded,
+        tracks_upserted=summary.tracks_upserted,
+        artists_loaded=summary.artists_loaded,
+    )
 
 
-@app.command("run-all")
-def run_all_cmd(
-    tags_limit: int | None = typer.Option(
-        None,
-        "--tags-limit",
-        min=1,
-        help="Limite opcional de artistas novos para coleta de tags do Last.fm.",
+@app.command("import-history")
+def import_history_cmd(
+    path: Path = typer.Argument(
+        ...,
+        exists=True,
+        help="Arquivo JSON ou pasta contendo arquivos Streaming_History_Audio_*.json do Spotify.",
     ),
-    spotify_limit: int | None = typer.Option(
-        None,
-        "--spotify-limit",
-        min=1,
-        help="Limite opcional de faixas novas para enriquecimento no Spotify.",
+    user_id: str = typer.Option(
+        "owner",
+        "--user-id",
+        help="ID do usuário Spotify (opcional; usa GET /v1/me se SPOTIFY_REFRESH_TOKEN existir).",
+    ),
+    min_seconds: int = typer.Option(
+        30,
+        "--min-seconds",
+        min=0,
+        help="Ignora reproduções menores que N segundos (padrão: 30s, remove skips).",
+    ),
+    enrich: bool = typer.Option(
+        True,
+        "--enrich/--no-enrich",
+        help="Enriquece automaticamente faixas e artistas importados em lotes de 50 IDs.",
     ),
 ) -> None:
-    """Executa o pipeline completo de ingestão Bronze: Last.fm -> Tags -> Spotify."""
+    """Importa arquivos JSON do Spotify Extended Streaming History para backfill histórico."""
     _bootstrap()
     settings = get_settings()
-    lfm_key, lfm_user = settings.require_lastfm_credentials()
-    spt_id, spt_secret = settings.require_spotify_credentials()
 
+    json_files = sorted(path.glob("*.json")) if path.is_dir() else [path]
+    if not json_files:
+        raise typer.BadParameter(f"Nenhum arquivo .json encontrado em {path}")
+
+    resolved_user_id = user_id
     with get_connection(settings.database_url) as conn:
         init_bronze_schema(conn)
 
-        with LastFmClient(api_key=lfm_key, rate_limit_rps=settings.lastfm_rate_limit_rps) as lfm:
-            scrobbles_summary = run_lastfm_scrobbles_ingestion(
-                conn=conn,
-                client=lfm,
-                username=lfm_user,
-                page_size=settings.lastfm_page_size,
-                overlap_seconds=settings.lastfm_watermark_overlap_seconds,
-            )
-            tags_summary = run_lastfm_artist_tags_ingestion(
-                conn=conn,
-                client=lfm,
-                limit=tags_limit,
+        if user_id == "owner" and settings.spotify_refresh_token:
+            try:
+                cid, csecret, refresh = settings.require_spotify_user_credentials()
+                with SpotifyClient(cid, csecret, refresh_token=refresh) as client:
+                    resolved_user_id = str(client.get_current_user().get("id") or "owner")
+            except Exception:
+                pass
+
+        summary = run_spotify_history_import(
+            conn=conn,
+            json_paths=json_files,
+            spotify_user_id=resolved_user_id,
+            min_ms_played=min_seconds * 1000,
+        )
+        logger.info(
+            "import_history_finished",
+            files=summary.files_processed,
+            extracted=summary.records_extracted,
+            loaded=summary.records_loaded,
+            skipped=summary.skipped_non_music_or_short,
+        )
+
+        if enrich:
+            cid, csecret = settings.require_spotify_app_credentials()
+            with SpotifyClient(
+                client_id=cid,
+                client_secret=csecret,
+                refresh_token=settings.spotify_refresh_token or None,
+                rate_limit_rps=settings.spotify_rate_limit_rps,
+            ) as client:
+                meta = run_spotify_metadata_enrichment(conn=conn, client=client)
+            logger.info(
+                "import_history_enrichment_finished",
+                tracks_loaded=meta.tracks_loaded,
+                artists_loaded=meta.artists_loaded,
             )
 
-        with SpotifyClient(
-            client_id=spt_id,
-            client_secret=spt_secret,
+
+@app.command("enrich-metadata")
+def enrich_metadata_cmd(
+    tracks_limit: int | None = typer.Option(None, "--tracks-limit", min=1),
+    artists_limit: int | None = typer.Option(None, "--artists-limit", min=1),
+) -> None:
+    """Enriquece faixas e artistas pendentes na Bronze em lotes de 50 IDs."""
+    _bootstrap()
+    settings = get_settings()
+    cid, csecret = settings.require_spotify_app_credentials()
+
+    with (
+        get_connection(settings.database_url) as conn,
+        SpotifyClient(
+            client_id=cid,
+            client_secret=csecret,
+            refresh_token=settings.spotify_refresh_token or None,
             rate_limit_rps=settings.spotify_rate_limit_rps,
-        ) as spt:
-            tracks_summary = run_spotify_tracks_enrichment(
-                conn=conn,
-                client=spt,
-                limit=spotify_limit,
-                min_match_score=settings.spotify_min_match_score,
-            )
-            artists_summary = run_spotify_artists_enrichment(conn=conn, client=spt)
+        ) as client,
+    ):
+        meta = run_spotify_metadata_enrichment(
+            conn=conn,
+            client=client,
+            tracks_limit=tracks_limit,
+            artists_limit=artists_limit,
+        )
+    logger.info(
+        "enrich_metadata_finished",
+        tracks_pending=meta.tracks_pending,
+        tracks_loaded=meta.tracks_loaded,
+        artists_pending=meta.artists_pending,
+        artists_loaded=meta.artists_loaded,
+    )
+
+
+@app.command("run-all")
+def run_all_cmd() -> None:
+    """Pipeline completo Bronze: init-db -> recently-played incremental -> enriquecimento lote."""
+    _bootstrap()
+    settings = get_settings()
+    cid, csecret, refresh = settings.require_spotify_user_credentials()
+
+    with (
+        get_connection(settings.database_url) as conn,
+        SpotifyClient(
+            client_id=cid,
+            client_secret=csecret,
+            refresh_token=refresh,
+            rate_limit_rps=settings.spotify_rate_limit_rps,
+        ) as client,
+    ):
+        init_bronze_schema(conn)
+        summary = run_spotify_recently_played_ingestion(
+            conn=conn,
+            client=client,
+            overlap_ms=settings.spotify_watermark_overlap_ms,
+        )
 
     logger.info(
         "run_all_finished",
-        scrobbles_loaded=scrobbles_summary.records_loaded,
-        tags_loaded=tags_summary.records_loaded,
-        spotify_tracks_matched=tracks_summary.matched,
-        spotify_match_rate_pct=tracks_summary.match_rate_pct,
-        spotify_artists_loaded=artists_summary.artists_loaded,
+        user=summary.spotify_user_id,
+        plays_loaded=summary.plays_loaded,
+        tracks_upserted=summary.tracks_upserted,
+        artists_loaded=summary.artists_loaded,
     )
 
 
