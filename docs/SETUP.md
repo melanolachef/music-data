@@ -122,3 +122,17 @@ make dbt-build          # Materializa Silver + Gold e roda todos os testes
 make api                # http://localhost:8000/api/warehouse/shelf -> "mode": "warehouse"
 cd web && npm run dev   # Abre o 3D Vinyl Room em http://localhost:5173
 ```
+
+---
+
+## 7. Deploy gratuito do 3D Vinyl Room (Render + Neon)
+
+O repositório inclui um [Dockerfile](../Dockerfile) multi-stage (que compila o frontend React/Three.js e o serve via FastAPI) e um blueprint [render.yaml](../render.yaml):
+
+1. Acesse **https://dashboard.render.com** e faça login com o GitHub.
+2. Clique em **New → Blueprint** e selecione o repositório `music-data`.
+3. O Render vai detectar automaticamente `render.yaml` (`plan: free`, health check `/api/health`).
+4. No campo **`DATABASE_URL`**, cole a connection string do **Neon** (`?sslmode=require`).
+5. Clique em **Apply** — em ~2 minutos o **3D Vinyl Room** estará no ar numa URL pública `https://music-data-vinyl-room.onrender.com` lendo direto da sua camada Gold!
+
+*(Alternativa: se preferir separar o frontend na **Vercel**, aponte Root Directory para `web/` — já com `web/vercel.json` configurado — e defina `VITE_API_BASE_URL` para a URL da sua API FastAPI.)*

@@ -1,0 +1,19 @@
+# Render Blueprint — Deploy gratuito unificado (FastAPI Gold DW + 3D Vinyl Room)
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: music-data-vinyl-room
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false # Cole a connection string do Neon (?sslmode=require) no painel do Render
+      - key: LOG_FORMAT
+        value: json
+      - key: LOG_LEVEL
+        value: INFO
+      - key: LOCAL_TIMEZONE
+        value: America/Sao_Paulo
