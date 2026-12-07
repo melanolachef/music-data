@@ -124,7 +124,8 @@ function truncate(t: string, n: number) {
 
 /** Retorna imediatamente uma textura (fallback) e a atualiza quando a capa carregar. */
 export function getLabelTexture(album: VinylAlbum, onUpdate: () => void): THREE.CanvasTexture {
-  const hit = labelCache.get(album.id);
+  const cacheKey = `${album.id}|${album.cover_url ?? ""}`;
+  const hit = labelCache.get(cacheKey);
   if (hit) return hit;
   const c = document.createElement("canvas");
   c.width = c.height = 512;
@@ -133,7 +134,7 @@ export function getLabelTexture(album: VinylAlbum, onUpdate: () => void): THREE.
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  labelCache.set(album.id, tex);
+  labelCache.set(cacheKey, tex);
 
   if (album.cover_url) {
     void loadImage(album.cover_url).then((img) => {
