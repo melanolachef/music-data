@@ -4,7 +4,7 @@ import { AlbumArt } from "./AlbumArt";
 
 interface LinerNotesProps {
   album: VinylAlbum | null;
-  mode: "warehouse" | "local_json" | "demo";
+  mode: "warehouse" | "listenbrainz" | "local_json" | "demo";
 }
 
 function formatDuration(ms: number | null): string {
@@ -87,7 +87,9 @@ export function LinerNotes({ album, mode }: LinerNotesProps) {
             <div className="liner-tracks-title">
               {mode === "local_json"
                 ? "Lado A · Faixas mais tocadas (JSON local do Spotify)"
-                : "Lado A · Faixas mais tocadas (Gold Star Schema)"}
+                : mode === "listenbrainz"
+                  ? "Lado A · Faixas recentes (@ListenBrainz)"
+                  : "Lado A · Faixas mais tocadas (Gold Star Schema)"}
             </div>
             {album.tracks.length > 0 ? (
               album.tracks.slice(0, 5).map((track) => {
