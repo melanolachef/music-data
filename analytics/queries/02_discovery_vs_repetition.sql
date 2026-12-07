@@ -15,11 +15,11 @@ with ranked_plays as (
         f.musica_sk,
         f.artista_sk,
         row_number() over (
-            partition by f.lastfm_username, f.musica_sk
+            partition by f.spotify_user_id, f.musica_sk
             order by f.played_at_utc
         ) as track_play_seq,
         row_number() over (
-            partition by f.lastfm_username, f.artista_sk
+            partition by f.spotify_user_id, f.artista_sk
             order by f.played_at_utc
         ) as artist_play_seq
     from gold.fato_scrobbles f

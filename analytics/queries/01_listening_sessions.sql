@@ -11,7 +11,7 @@ with ordered_scrobbles as (
 
     select
         f.scrobble_sk,
-        f.lastfm_username,
+        f.spotify_user_id,
         f.played_at_utc,
         f.played_at_local,
         f.periodo_dia,
@@ -19,7 +19,7 @@ with ordered_scrobbles as (
         t.is_fim_de_semana,
         m.primary_genre,
         lag(f.played_at_utc) over (
-            partition by f.lastfm_username
+            partition by f.spotify_user_id
             order by f.played_at_utc
         ) as prev_played_at_utc
     from gold.fato_scrobbles f
@@ -47,7 +47,7 @@ sessionized as (
     select
         *,
         sum(is_new_session) over (
-            partition by lastfm_username
+            partition by spotify_user_id
             order by played_at_utc
             rows between unbounded preceding and current row
         ) as session_number
@@ -58,7 +58,7 @@ sessionized as (
 sessions as (
 
     select
-        lastfm_username,
+        spotify_user_id,
         session_number,
         min(played_at_local) as session_start_local,
         max(played_at_local) as session_end_local,
@@ -73,7 +73,7 @@ sessions as (
         ) as session_duration_minutes,
         mode() within group (order by primary_genre) as dominant_genre
     from sessionized
-    group by lastfm_username, session_number
+    group by spotify_user_id, session_number
 
 )
 
