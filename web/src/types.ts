@@ -37,7 +37,7 @@ export interface WarehouseStats {
 }
 
 export interface ShelfPayload {
-  mode: "warehouse" | "live" | "demo";
+  mode: "warehouse" | "local_json" | "demo";
   notice: string | null;
   username: string;
   period: string;

@@ -1,141 +1,148 @@
-import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
+import { useCallback, useRef, useState, type CSSProperties } from "react";
 import type { VinylAlbum } from "../types";
 import { AlbumArt } from "./AlbumArt";
 
 interface VinylCabinetProps {
   albums: VinylAlbum[];
   selectedAlbumId: string | null;
-  onSelectAlbum: (album: VinylAlbum) => void;
+  onSelectAlbum: (album: VinylAlbum, fromRect: DOMRect | null) => void;
 }
 
-const HOVER_SPRING = {
-  type: "spring" as const,
-  stiffness: 380,
-  damping: 30,
-  mass: 0.85,
-};
-
-export function VinylCabinet({
-  albums,
-  selectedAlbumId,
-  onSelectAlbum,
-}: VinylCabinetProps) {
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+/**
+ * Estante de vinis.
+ *
+ * Por que não pisca mais: as áreas clicáveis (.vinyl-slot) NUNCA se movem.
+ * Só os filhos visuais (lombada, prévia) recebem transform — antes as
+ * lombadas vizinhas deslizavam 44px para o lado, saíam de baixo do cursor e
+ * disparavam um novo hover a cada frame.
+ *
+ * Existe UMA única prévia (capa saindo da estante), reposicionada no eixo X.
+ * Nada é montado/desmontado durante o hover → nenhum flash de imagem.
+ */
+export function VinylCabinet({ albums, selectedAlbumId, onSelectAlbum }: VinylCabinetProps) {
+  const recessRef = useRef<HTMLDivElement | null>(null);
+  const slotRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const previewCoverRef = useRef<HTMLDivElement | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [previewX, setPreviewX] = useState(0);
+  const [visible, setVisible] = useState(false);
+  const visibleRef = useRef(false);
 
   const maxPlays = Math.max(...albums.map((a) => a.total_scrobbles), 1);
+
+  const showFor = useCallback((idx: number) => {
+    const slot = slotRefs.current[idx];
+    const recess = recessRef.current;
+    if (!slot || !recess) return;
+    const half = 104;
+    const center = slot.offsetLeft - recess.scrollLeft + slot.offsetWidth / 2;
+    const x = Math.min(Math.max(center, half), recess.clientWidth - half);
+    setHoverIdx(idx);
+    setPreviewX(x);
+    if (!visibleRef.current) {
+      // posiciona sem transição e só então revela (evita deslizar de onde estava)
+      visibleRef.current = true;
+      requestAnimationFrame(() => requestAnimationFrame(() => setVisible(true)));
+    }
+  }, []);
+
+  const hide = useCallback(() => {
+    visibleRef.current = false;
+    setVisible(false);
+  }, []);
+
+  const hovered = hoverIdx !== null ? albums[hoverIdx] : null;
 
   return (
     <section className="cabinet-section" aria-label="Estante de vinis dos álbuns mais ouvidos">
       <div className="cabinet-caption-row">
-        <span>ESTANTE DE VINIS · TOP {albums.length} ÁLBUNS</span>
-        <span>HOVER PARA VER A CAPA · CLIQUE PARA TOCAR</span>
+        <span>Estante · top {albums.length} álbuns</span>
+        <span className="cabinet-caption-hint">Passe o mouse para puxar o disco · clique para tocar</span>
       </div>
 
       <div className="cabinet-frame">
-        <div
-          className="cabinet-recess"
-          onMouseLeave={() => setHoveredIdx(null)}
-        >
-          {albums.map((album, idx) => {
-            const isHovered = hoveredIdx === idx;
-            const isSelected = selectedAlbumId === album.id;
-
-            // Gentle parting of neighboring vinyl spines when one is pulled out (tactile 1:1 craft)
-            let shiftX = 0;
-            if (hoveredIdx !== null && hoveredIdx !== idx) {
-              const distance = idx - hoveredIdx;
-              if (Math.abs(distance) === 1) {
-                shiftX = distance > 0 ? 44 : -44;
-              } else if (Math.abs(distance) === 2) {
-                shiftX = distance > 0 ? 18 : -18;
-              }
-            }
-
-            // Subtle physical spine thickness proportional to scrobble count (22px..32px)
-            const spineWidth = Math.round(22 + (album.total_scrobbles / maxPlays) * 10);
-
-            return (
-              <motion.div
-                key={album.id}
-                role="button"
-                tabIndex={0}
-                className="vinyl-slot"
-                aria-label={`${album.album_name} por ${album.artist_name}, ${album.total_scrobbles} scrobbles`}
-                aria-pressed={isSelected}
-                animate={{ x: shiftX }}
-                transition={HOVER_SPRING}
-                style={{ zIndex: isHovered ? 50 : isSelected ? 10 : 1 }}
-                onMouseEnter={() => setHoveredIdx(idx)}
-                onFocus={() => setHoveredIdx(idx)}
-                onBlur={() => setHoveredIdx(null)}
-                onClick={() => onSelectAlbum(album)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onSelectAlbum(album);
-                  }
-                }}
-              >
-                {/* Upright Spine inside Cabinet */}
-                <motion.div
-                  className={`vinyl-spine ${isSelected ? "vinyl-spine--active" : ""}`}
-                  style={{
-                    width: `${spineWidth}px`,
-                    backgroundColor: album.spine_color,
+        <div className="cabinet-recess" ref={recessRef} onPointerLeave={hide}>
+          <div className="cabinet-row">
+            {albums.map((album, idx) => {
+              const onDeck = selectedAlbumId === album.id;
+              const spineWidth = Math.round(22 + (album.total_scrobbles / maxPlays) * 12);
+              return (
+                <button
+                  key={album.id}
+                  ref={(el) => {
+                    slotRefs.current[idx] = el;
                   }}
-                  animate={{
-                    opacity: isHovered ? 0.15 : isSelected ? 0.45 : 1,
-                    y: isHovered ? -10 : 0,
+                  type="button"
+                  className="vinyl-slot"
+                  data-hovered={visible && hoverIdx === idx ? "" : undefined}
+                  data-on-deck={onDeck ? "" : undefined}
+                  aria-label={`${album.album_name}, ${album.artist_name} — ${album.total_scrobbles} reproduções${
+                    onDeck ? " (no toca-discos)" : ""
+                  }`}
+                  aria-pressed={onDeck}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType === "mouse") showFor(idx);
                   }}
-                  transition={HOVER_SPRING}
+                  onFocus={(e) => {
+                    if (e.currentTarget.matches(":focus-visible")) showFor(idx);
+                  }}
+                  onBlur={hide}
+                  onClick={() => {
+                    const fromRect =
+                      visible && hoverIdx === idx && previewCoverRef.current
+                        ? previewCoverRef.current.getBoundingClientRect()
+                        : (slotRefs.current[idx]?.getBoundingClientRect() ?? null);
+                    hide();
+                    onSelectAlbum(album, fromRect);
+                  }}
+                  style={{ ["--spine-w" as string]: `${spineWidth}px` } as CSSProperties}
                 >
-                  <span className="vinyl-spine-rank">
-                    {String(album.shelf_rank).padStart(2, "0")}
+                  <span className="vinyl-spine" style={{ backgroundColor: album.spine_color }}>
+                    <span className="vinyl-spine-rank tabular">{String(album.shelf_rank).padStart(2, "0")}</span>
+                    <span className="vinyl-spine-title">{album.album_name}</span>
+                    <span className="vinyl-spine-rank tabular">
+                      {album.release_year ? `’${String(album.release_year).slice(-2)}` : "LP"}
+                    </span>
                   </span>
-                  <span className="vinyl-spine-title">{album.album_name}</span>
-                  <span className="vinyl-spine-rank">
-                    {album.release_year ? String(album.release_year).slice(-2) : "LP"}
-                  </span>
-                </motion.div>
+                </button>
+              );
+            })}
+          </div>
 
-                {/* Pop-out Square Album Cover Reveal on Hover */}
-                <AnimatePresence>
-                  {isHovered && (
-                    <motion.div
-                      className="vinyl-hover-sleeve"
-                      initial={{ opacity: 0, y: 18, scale: 0.78, rotateY: -42 }}
-                      animate={{ opacity: 1, y: -42, scale: 1, rotateY: 0 }}
-                      exit={{ opacity: 0, y: 12, scale: 0.82, rotateY: -32 }}
-                      transition={HOVER_SPRING}
-                    >
-                      <motion.div
-                        className="sleeve-peeking-vinyl"
-                        initial={{ x: -24 }}
-                        animate={{ x: 0 }}
-                        transition={{ ...HOVER_SPRING, delay: 0.03 }}
-                      />
-                      <div className="sleeve-cover-card">
-                        <AlbumArt
-                          src={album.cover_url}
-                          albumName={album.album_name}
-                          artistName={album.artist_name}
-                          spineColor={album.spine_color}
-                        />
-                        <div className="sleeve-caption-pill">
-                          <div className="sleeve-caption-album">{album.album_name}</div>
-                          <div className="sleeve-caption-meta">
-                            <span>{album.artist_name}</span>
-                            <span>{album.total_scrobbles}×</span>
-                          </div>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
-            );
-          })}
+          {/* Prévia única: a capa "sai" de trás da borda frontal da estante */}
+          <div
+            className="shelf-preview"
+            data-visible={visible ? "" : undefined}
+            style={{ transform: `translate3d(${previewX}px, 0, 0)` }}
+            aria-hidden="true"
+          >
+            <div className="preview-sleeve">
+              <div className="preview-disc" />
+              <div className="preview-cover" ref={previewCoverRef}>
+                {hovered && (
+                  <AlbumArt
+                    key={hovered.id}
+                    src={hovered.cover_url}
+                    albumName={hovered.album_name}
+                    artistName={hovered.artist_name}
+                    spineColor={hovered.spine_color}
+                    eager
+                  />
+                )}
+              </div>
+              {hovered && (
+                <div className="preview-caption">
+                  <span className="preview-caption-album">{hovered.album_name}</span>
+                  <span className="preview-caption-meta">
+                    <span>{hovered.artist_name}</span>
+                    <span className="tabular">{hovered.total_scrobbles}×</span>
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="cabinet-lip" aria-hidden="true" />
         </div>
       </div>
     </section>
