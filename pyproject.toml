@@ -1,0 +1,54 @@
+[project]
+name = "music-data"
+version = "0.1.0"
+description = "End-to-end Music Habits Data Warehouse (Last.fm + Spotify + PostgreSQL + dbt Core)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27.2",
+    "psycopg[binary]>=3.2.3",
+    "pydantic>=2.9.2",
+    "pydantic-settings>=2.6.1",
+    "rapidfuzz>=3.10.0",
+    "structlog>=24.4.0",
+    "tenacity>=9.0.0",
+    "typer>=0.12.5",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.3",
+    "pytest-cov>=6.0.0",
+    "respx>=0.22.0",
+    "ruff>=0.8.0",
+]
+dbt = [
+    "dbt-core>=1.9.0,<2.0.0",
+    "dbt-postgres>=1.9.0,<2.0.0",
+]
+web = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev", "dbt", "web"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["B008"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --tb=short"

@@ -1,0 +1,69 @@
+version: 2
+
+models:
+  - name: stg_lastfm_scrobbles
+    description: "Scrobbles padronizados, deduplicados e convertidos para fuso horário local."
+    columns:
+      - name: scrobble_hash
+        description: "Identificador único determinístico do scrobble."
+        tests:
+          - unique
+          - not_null
+      - name: played_at_utc
+        tests:
+          - not_null
+      - name: played_date_local
+        tests:
+          - not_null
+      - name: artist_norm
+        tests:
+          - not_null
+      - name: track_norm
+        tests:
+          - not_null
+
+  - name: stg_lastfm_tags
+    description: "Tags de gênero por artista limpas de ruídos comunitários do Last.fm."
+    columns:
+      - name: artist_norm
+        tests:
+          - unique
+          - not_null
+
+  - name: stg_spotify_tracks
+    description: "Metadados de faixas do Spotify com normalização segura de datas parciais de lançamento."
+    columns:
+      - name: lastfm_track_key
+        tests:
+          - unique
+          - not_null
+      - name: match_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["matched", "not_found", "low_confidence", "error"]
+
+  - name: stg_spotify_artists
+    description: "Metadados de artistas do Spotify com gênero principal e lista de gêneros."
+    columns:
+      - name: spotify_artist_id
+        tests:
+          - unique
+          - not_null
+
+  - name: int_tracks_enriched
+    description: "Tabela intermediária que unifica faixas observadas no Last.fm com metadados do Spotify e gêneros."
+    columns:
+      - name: musica_sk
+        tests:
+          - not_null
+      - name: artista_sk
+        tests:
+          - not_null
+      - name: match_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["matched", "not_found", "low_confidence", "error", "pending"]

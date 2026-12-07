@@ -1,0 +1,80 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: "Camada Bronze (dados brutos ingeridos das APIs do Last.fm e Spotify com payload JSONB preservado)."
+    schema: bronze
+    tables:
+      - name: lastfm_scrobbles
+        description: "Histórico bruto incremental e idempotente de scrobbles concluídos do Last.fm."
+        loaded_at_field: ingested_at
+        freshness:
+          warn_after: { count: 48, period: hour }
+          error_after: { count: 168, period: hour }
+        columns:
+          - name: scrobble_hash
+            description: "Chave primária determinística (SHA-256) para garantia de idempotência."
+            tests:
+              - unique
+              - not_null
+          - name: lastfm_username
+            tests:
+              - not_null
+          - name: played_at_uts
+            tests:
+              - not_null
+          - name: played_at_utc
+            tests:
+              - not_null
+          - name: track_name
+            tests:
+              - not_null
+          - name: artist_name
+            tests:
+              - not_null
+
+      - name: lastfm_tags
+        description: "Tags comunitárias de gênero do Last.fm (artist.getTopTags / track.getTopTags)."
+        loaded_at_field: fetched_at
+        columns:
+          - name: entity_key
+            tests:
+              - not_null
+          - name: entity_type
+            tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ["artist", "track"]
+
+      - name: spotify_tracks_enrichment
+        description: "Metadados de faixas enriquecidas via Spotify Web API + cache negativo (not_found/low_confidence)."
+        loaded_at_field: enriched_at
+        columns:
+          - name: lastfm_track_key
+            tests:
+              - unique
+              - not_null
+          - name: match_status
+            tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ["matched", "not_found", "low_confidence", "error"]
+
+      - name: spotify_artists
+        description: "Metadados complementares de artistas do Spotify (seguidores, popularidade, gêneros e imagem)."
+        loaded_at_field: enriched_at
+        columns:
+          - name: spotify_artist_id
+            tests:
+              - unique
+              - not_null
+
+      - name: pipeline_runs
+        description: "Trilha de auditoria e observabilidade das execuções do pipeline de ingestão."
+        columns:
+          - name: run_id
+            tests:
+              - unique
+              - not_null

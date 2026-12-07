@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-quality:
+    name: Lint & Unit Tests (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen --group dev
+
+      - name: Lint (Ruff)
+        run: uv run ruff check src tests
+
+      - name: Format check (Ruff)
+        run: uv run ruff format --check src tests
+
+      - name: Unit Tests (Pytest)
+        run: uv run pytest --cov=src --cov-report=term-missing
+
+  dbt-integration:
+    name: Bronze DDL & dbt Build (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: music_user
+          POSTGRES_PASSWORD: music_pass
+          POSTGRES_DB: music_dw
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U music_user -d music_dw"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+    env:
+      DATABASE_URL: postgresql://music_user:music_pass@localhost:5433/music_dw
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5433"
+      POSTGRES_USER: music_user
+      POSTGRES_PASSWORD: music_pass
+      POSTGRES_DB: music_dw
+      POSTGRES_SSLMODE: prefer
+      DBT_TARGET: dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies (incl. dbt)
+        run: uv sync --frozen --group dbt
+
+      - name: Initialize Bronze Schema
+        run: uv run python -m src.main init-db
+
+      - name: Prepare dbt profile
+        run: cp dbt_project/profiles.yml.example dbt_project/profiles.yml
+
+      - name: Run dbt build (Silver + Gold + 72 tests)
+        run: uv run dbt build --project-dir dbt_project --profiles-dir dbt_project
+
+  web-build:
+    name: Frontend Build (3D Vinyl Room)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Typecheck & Production Build
+        run: npm run build

@@ -1,0 +1,122 @@
+version: 2
+
+models:
+  - name: dim_tempo
+    description: "Dimensão calendário diária gerada dinamicamente para cobrir todo o histórico de scrobbles + 1 ano à frente."
+    columns:
+      - name: tempo_sk
+        description: "Chave primária inteira no formato YYYYMMDD."
+        tests:
+          - unique
+          - not_null
+      - name: data
+        description: "Data civil."
+        tests:
+          - unique
+          - not_null
+      - name: is_fim_de_semana
+        tests:
+          - not_null
+
+  - name: dim_artistas
+    description: "Dimensão de artistas canônicos enriquecida com metadados do Spotify e gênero unificado (Spotify + Last.fm)."
+    columns:
+      - name: artista_sk
+        description: "Chave substituta determinística do artista."
+        tests:
+          - unique
+          - not_null
+      - name: artist_name
+        description: "Nome canônico do artista."
+        tests:
+          - not_null
+      - name: primary_genre
+        description: "Gênero musical principal (prioridade: Spotify -> Last.fm -> Unknown)."
+        tests:
+          - not_null
+      - name: is_enriched
+        tests:
+          - not_null
+
+  - name: dim_musicas
+    description: "Dimensão de faixas canônicas com álbum, capa em alta resolução (640x640), duração, popularidade, lançamento e gênero."
+    columns:
+      - name: musica_sk
+        description: "Chave substituta determinística da faixa (consolida remasters que resolvem para o mesmo Spotify Track ID)."
+        tests:
+          - unique
+          - not_null
+      - name: artista_sk
+        description: "Chave estrangeira para dim_artistas."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_artistas')
+                field: artista_sk
+      - name: track_name
+        tests:
+          - not_null
+      - name: album_name
+        tests:
+          - not_null
+      - name: album_image_url
+        description: "URL da capa oficial do álbum em alta resolução (640x640) obtida via Spotify."
+      - name: match_status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["matched", "not_found", "low_confidence", "error", "pending"]
+      - name: is_enriched
+        tests:
+          - not_null
+
+  - name: fato_scrobbles
+    description: "Tabela fato central no grão de 1 scrobble concluído, conectada às dimensões de tempo, músicas e artistas."
+    columns:
+      - name: scrobble_sk
+        description: "Chave primária do evento de reprodução."
+        tests:
+          - unique
+          - not_null
+      - name: tempo_sk
+        description: "Chave estrangeira para dim_tempo (data no fuso local)."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_tempo')
+                field: tempo_sk
+      - name: musica_sk
+        description: "Chave estrangeira para dim_musicas."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_musicas')
+                field: musica_sk
+      - name: artista_sk
+        description: "Chave estrangeira para dim_artistas."
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_artistas')
+                field: artista_sk
+      - name: lastfm_username
+        tests:
+          - not_null
+      - name: played_at_utc
+        tests:
+          - not_null
+      - name: periodo_dia
+        description: "Classificação horária local do scrobble."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["Madrugada", "Manhã", "Tarde", "Noite"]
+      - name: is_enriched
+        tests:
+          - not_null
