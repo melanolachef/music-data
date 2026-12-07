@@ -4,7 +4,7 @@ import { AlbumArt } from "./AlbumArt";
 
 interface LinerNotesProps {
   album: VinylAlbum | null;
-  mode: "warehouse" | "live" | "demo";
+  mode: "warehouse" | "local_json" | "demo";
 }
 
 function formatDuration(ms: number | null): string {
@@ -23,16 +23,20 @@ function formatListeningTime(minutes: number): string {
 }
 
 export function LinerNotes({ album, mode }: LinerNotesProps) {
+  const maxPlays = album ? Math.max(...album.tracks.map((t) => t.scrobbles), 1) : 1;
+
+  // Pilha em grid: o card que sai e o que entra ocupam a mesma célula e
+  // fazem crossfade — sem o "buraco" vazio do mode="wait".
   return (
-    <AnimatePresence mode="wait">
+    <div className="liner-stack">
+    <AnimatePresence initial={false}>
       {album ? (
         <motion.aside
           key={album.id}
           className="liner-card"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -10 }}
-          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0, transition: { duration: 0.32, ease: [0.23, 1, 0.32, 1], delay: 0.05 } }}
+          exit={{ opacity: 0, transition: { duration: 0.14, ease: "easeOut" } }}
           aria-live="polite"
         >
           <div className="liner-header">
@@ -45,12 +49,12 @@ export function LinerNotes({ album, mode }: LinerNotesProps) {
               />
             </div>
             <div>
-              <div className="liner-eyebrow">
-                #{album.shelf_rank} na estante · {album.primary_genre}
-                {album.release_year ? ` · ${album.release_year}` : ""}
-              </div>
               <h2 className="liner-album-title">{album.album_name}</h2>
               <p className="liner-artist">{album.artist_name}</p>
+              <p className="liner-meta tabular">
+                Nº {album.shelf_rank} · {album.primary_genre}
+                {album.release_year ? ` · ${album.release_year}` : ""}
+              </p>
             </div>
           </div>
 
@@ -81,13 +85,12 @@ export function LinerNotes({ album, mode }: LinerNotesProps) {
 
           <div className="liner-tracks">
             <div className="liner-tracks-title">
-              {mode === "live"
-                ? "Faixas recentes deste álbum (@Last.fm)"
+              {mode === "local_json"
+                ? "Lado A · Faixas mais tocadas (JSON local do Spotify)"
                 : "Lado A · Faixas mais tocadas (Gold Star Schema)"}
             </div>
             {album.tracks.length > 0 ? (
               album.tracks.slice(0, 5).map((track) => {
-                const maxPlays = Math.max(...album.tracks.map((t) => t.scrobbles), 1);
                 const pct = Math.max(8, Math.round((track.scrobbles / maxPlays) * 100));
                 return (
                   <div key={track.track_name} className="track-row">
@@ -119,16 +122,17 @@ export function LinerNotes({ album, mode }: LinerNotesProps) {
           key="empty-liner"
           className="liner-card liner-empty"
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { duration: 0.3, delay: 0.05 } }}
+          exit={{ opacity: 0, transition: { duration: 0.14 } }}
         >
           <h3>Encarte Analítico</h3>
           <p style={{ margin: 0, fontSize: "0.88rem", lineHeight: 1.55 }}>
-            Passe o mouse sobre as lombadas na estante abaixo para revelar a capa de cada álbum.
-            Clique em um vinil para colocá-lo no toca-discos e inspecionar os dados do Data Warehouse.
+            Passe o mouse nas lombadas para puxar um disco da estante e clique para colocá-lo no
+            prato. Os números de cada álbum vêm direto da camada Gold do Data Warehouse.
           </p>
         </motion.aside>
       )}
     </AnimatePresence>
+    </div>
   );
 }
