@@ -1,5 +1,6 @@
 # Music Habits Data Warehouse & 3D Vinyl Room
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-3D%20Vinyl%20Room-d96b38?style=flat)](https://music-data-vinyl-room.onrender.com/)
 [![CI](https://github.com/melanolachef/music-data/actions/workflows/ci.yml/badge.svg)](https://github.com/melanolachef/music-data/actions/workflows/ci.yml)
 [![Scheduled Pipeline](https://github.com/melanolachef/music-data/actions/workflows/daily_pipeline.yml/badge.svg)](https://github.com/melanolachef/music-data/actions/workflows/daily_pipeline.yml)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -10,7 +11,10 @@
 [![Ruff](https://img.shields.io/badge/code%20style-ruff-261230?logo=ruff&logoColor=white)](https://docs.astral.sh/ruff/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Projeto de portfólio end-to-end de **Engenharia de Dados e Analytics Engineering** que constrói um **Data Warehouse de Hábitos Musicais 100% Spotify** (micro-batch incremental via OAuth 2.0 + backfill de histórico completo em JSON) em arquitetura **Medallion (Bronze → Silver → Gold em Star Schema)** — culminando na experiência interativa **3D Vinyl Room**, onde seus álbuns mais ouvidos viram uma estante de vinis com capas `640×640` que tocam em um toca-discos articulado.
+Projeto de portfólio end-to-end de **Engenharia de Dados e Analytics Engineering** que constrói um **Data Warehouse de Hábitos Musicais 100% Spotify** (micro-batch incremental via OAuth 2.0 + backfill de histórico completo em JSON) em arquitetura **Medallion (Bronze → Silver → Gold em Star Schema)** — culminando na experiência interativa **[3D Vinyl Room (ao vivo)](https://music-data-vinyl-room.onrender.com/)**, onde seus álbuns mais ouvidos viram uma estante de vinis com capas `640×640` que tocam em um toca-discos articulado.
+
+[![3D Vinyl Room — Live Preview](docs/assets/vinyl-room-preview.jpg)](https://music-data-vinyl-room.onrender.com/)
+> **Acesse ao vivo:** [music-data-vinyl-room.onrender.com](https://music-data-vinyl-room.onrender.com/) *(plano gratuito do Render pode levar ~30s para acordar na primeira visita; você também pode testar com o seu próprio JSON do Spotify direto no navegador).*
 
 ---
 
